@@ -67,7 +67,7 @@ export class Controller implements vscode.Disposable {
   private statusItem: vscode.StatusBarItem;
 
   constructor(private ctx: vscode.ExtensionContext) {
-    this.terminals = new TerminalManager(() => cfg().get<string>('cswapPath', 'cswap'));
+    this.terminals = new TerminalManager(() => cfg().get<string>('cswapPath', 'cswap'), ctx.workspaceState);
     this.panel = new PanelProvider(ctx.extensionUri, (m) => this.onPanelMessage(m));
     this.statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.statusItem.command = 'workbench.view.extension.claudeManager';

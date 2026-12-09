@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 (2026-12-09)
+
+- Claude terminals stay under "Claude terminals" after a window reload. The editor reconnects them without their creation options, so the extension lost track of them and listed their sessions as "other". It now remembers each terminal by its shell's process id.
+
 ## 0.1.2 (2026-12-09)
 
 - "Other Claude sessions" lists only sessions that are still running. The status line refreshes every 30 s, so a session whose status stops moving is gone; before, any session that never sent SessionEnd stayed listed for 12 hours (killed terminals, closed windows, old session ids after `/clear`).

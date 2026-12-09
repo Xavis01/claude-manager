@@ -27,6 +27,10 @@ function shQuote(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
+/** Survives a window reload: termId and account per terminal shell PID. */
+const MEMO_KEY = 'claudeManager.terminalsByPid';
+type PidMemo = Record<string, { termId: string; slot: number }>;
+
 export class TerminalManager implements vscode.Disposable {
   private byId = new Map<string, ManagedTerminal>();
   private subs: vscode.Disposable[] = [];
@@ -36,7 +40,7 @@ export class TerminalManager implements vscode.Disposable {
   /** A managed terminal went away; carries its termId. */
   readonly onDidClose = this.closed.event;
 
-  constructor(private cswapPath: () => string) {
+  constructor(private cswapPath: () => string, private memo?: vscode.Memento) {
     for (const t of vscode.window.terminals) this.adopt(t);
     this.subs.push(
       vscode.window.onDidOpenTerminal((t) => this.adopt(t)),
@@ -58,9 +62,49 @@ export class TerminalManager implements vscode.Disposable {
   private adopt(t: vscode.Terminal): void {
     const env = this.envOf(t);
     const id = env && env.CM_TERM_ID;
-    if (!id || this.byId.has(id)) return;
-    this.byId.set(id, { termId: id, terminal: t, slot: Number(env!.CM_SLOT) || 0 });
-    this.changed.fire();
+    if (id) {
+      if (this.byId.has(id)) return;
+      this.byId.set(id, { termId: id, terminal: t, slot: Number(env!.CM_SLOT) || 0 });
+      this.remember(t, id);
+      this.changed.fire();
+      return;
+    }
+    // After a window reload the editor reconnects the terminal but hands back
+    // no creation options, so CM_TERM_ID is lost. Its shell keeps the same
+    // PID, which we noted when the terminal was ours.
+    void t.processId.then((pid) => {
+      const hit = pid != null ? this.pidMemo()[String(pid)] : undefined;
+      if (!hit || this.byId.has(hit.termId) || !vscode.window.terminals.includes(t)) return;
+      this.byId.set(hit.termId, { termId: hit.termId, terminal: t, slot: hit.slot });
+      this.changed.fire();
+    }, () => undefined);
+  }
+
+  private pidMemo(): PidMemo {
+    return (this.memo && this.memo.get<PidMemo>(MEMO_KEY)) || {};
+  }
+
+  /** Rewrites the entry of one terminal (null drops it); other entries stay. */
+  private updateMemo(termId: string, entry: { termId: string; slot: number } | null): void {
+    if (!this.memo) return;
+    const memo = { ...this.pidMemo() };
+    for (const [pid, v] of Object.entries(memo)) {
+      if (v.termId === termId) {
+        if (entry) memo[pid] = entry;
+        else delete memo[pid];
+      }
+    }
+    void this.memo.update(MEMO_KEY, memo);
+  }
+
+  private remember(t: vscode.Terminal, termId: string): void {
+    if (!this.memo) return;
+    void t.processId.then((pid) => {
+      if (pid == null) return;
+      const m = this.byId.get(termId);
+      const memo = { ...this.pidMemo(), [String(pid)]: { termId, slot: m ? m.slot : 0 } };
+      return this.memo!.update(MEMO_KEY, memo);
+    }, () => undefined);
   }
 
   private forget(t: vscode.Terminal): void {
@@ -68,6 +112,7 @@ export class TerminalManager implements vscode.Disposable {
       if (m.terminal === t) {
         this.byId.delete(id);
         this.closed.fire(id);
+        this.updateMemo(id, null);
         this.changed.fire();
       }
     }
@@ -91,6 +136,7 @@ export class TerminalManager implements vscode.Disposable {
     const m = this.byId.get(termId);
     if (m) {
       m.slot = slot;
+      this.updateMemo(termId, { termId, slot });
       this.changed.fire();
     }
   }
