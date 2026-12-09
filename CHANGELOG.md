@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2 (2026-12-09)
+
+- "Other Claude sessions" lists only sessions that are still running. The status line refreshes every 30 s, so a session whose status stops moving is gone; before, any session that never sent SessionEnd stayed listed for 12 hours (killed terminals, closed windows, old session ids after `/clear`).
+- Closing a managed terminal marks its sessions as ended. Closing a terminal kills Claude without running the SessionEnd hook, which left them as "idle" for good.
+
 ## 0.1.1 (2026-12-09)
 
 - Account bars update live: every Claude terminal reports its account's 5h/7d usage after each reply, and the panel uses it when it is newer than claude-swap's reading (marked "live").

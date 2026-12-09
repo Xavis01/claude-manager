@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { applyLiveUsage, busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
-import { deriveState, latestByTerm, mergeSession, readSessions, slotByReset, slotFromConfigDir, cleanup } from '../core/sessions';
+import { deriveState, isLive, latestByTerm, markTerminalEnded, mergeSession, readSessions, slotByReset, slotFromConfigDir, cleanup } from '../core/sessions';
 import { makeT } from '../core/i18n';
 
 const FUTURE = new Date(Date.now() + 3600_000).toISOString();
@@ -215,4 +215,34 @@ test('applyLiveUsage ignores a session still reporting a window that already res
   ], now);
   assert.equal(out[0].fiveHour?.pct, 2);
   assert.ok(!out[0].live);
+});
+
+test('isLive goes by the statusline heartbeat when ours is installed', () => {
+  const now = 10 * H;
+  const v: any = { state: 'idle', limitsAt: now - 20_000, updatedAt: now - 20_000, endReason: null };
+  assert.equal(isLive(v, now, true), true);
+  assert.equal(isLive({ ...v, limitsAt: now - 5 * 60_000 }, now, true), false); // killed terminal
+  assert.equal(isLive({ ...v, limitsAt: 0 }, now, true), false); // never reported a status
+  assert.equal(isLive({ ...v, state: 'ended', endReason: 'prompt_input_exit' }, now, true), false);
+  // Our "terminal closed" guess loses to a fresh heartbeat (window reload keeps processes).
+  assert.equal(isLive({ ...v, state: 'ended', endReason: 'terminal_closed' }, now, true), true);
+  // No heartbeat to go by: the old 12 h limit.
+  assert.equal(isLive({ ...v, limitsAt: 0, updatedAt: now - 3 * H }, now, false), true);
+  assert.equal(isLive({ ...v, limitsAt: 0, updatedAt: now - 13 * H }, now, false), false);
+});
+
+test('markTerminalEnded ends only the open sessions of that terminal', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-test-'));
+  fs.mkdirSync(path.join(dir, 'hooks'));
+  const w = (id: string, rec: any) => fs.writeFileSync(path.join(dir, 'hooks', id + '.json'), JSON.stringify({ sessionId: id, ...rec }));
+  w('a', { termId: 't1', state: 'idle', stateAt: 1, updatedAt: 1 });
+  w('b', { termId: 't1', state: 'ended', stateAt: 1, updatedAt: 1, endReason: 'clear' });
+  w('c', { termId: 't2', state: 'working', stateAt: 1, updatedAt: 1 });
+  assert.equal(markTerminalEnded('t1', dir, 99), 1);
+  const read = (id: string) => JSON.parse(fs.readFileSync(path.join(dir, 'hooks', id + '.json'), 'utf8'));
+  assert.equal(read('a').state, 'ended');
+  assert.equal(read('a').endReason, 'terminal_closed');
+  assert.equal(read('b').endReason, 'clear');
+  assert.equal(read('c').state, 'working');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

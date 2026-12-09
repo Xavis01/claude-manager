@@ -32,6 +32,9 @@ export class TerminalManager implements vscode.Disposable {
   private subs: vscode.Disposable[] = [];
   private changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
+  private closed = new vscode.EventEmitter<string>();
+  /** A managed terminal went away; carries its termId. */
+  readonly onDidClose = this.closed.event;
 
   constructor(private cswapPath: () => string) {
     for (const t of vscode.window.terminals) this.adopt(t);
@@ -44,6 +47,7 @@ export class TerminalManager implements vscode.Disposable {
   dispose(): void {
     this.subs.forEach((d) => d.dispose());
     this.changed.dispose();
+    this.closed.dispose();
   }
 
   private envOf(t: vscode.Terminal): { [k: string]: string | null | undefined } | undefined {
@@ -63,6 +67,7 @@ export class TerminalManager implements vscode.Disposable {
     for (const [id, m] of this.byId) {
       if (m.terminal === t) {
         this.byId.delete(id);
+        this.closed.fire(id);
         this.changed.fire();
       }
     }

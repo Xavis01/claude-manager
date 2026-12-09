@@ -67,6 +67,8 @@ export interface SessionView {
   cwd: string | null;
   /** Where Claude Code keeps the conversation; it only exists once there is a message. */
   transcriptPath: string | null;
+  /** Why the session ended, when it did (Claude's reason, or "terminal_closed"). */
+  endReason?: string | null;
   /** Account usage this session last saw, and when (statusline time). */
   fiveHour: LimitReading | null;
   sevenDay: LimitReading | null;
@@ -139,6 +141,7 @@ export function mergeSession(
     contextTokens: s ? s.contextTokens : null,
     cwd: (s && s.cwd) || (h && h.cwd) || null,
     transcriptPath: (h && h.transcriptPath) || null,
+    endReason: (h && h.endReason) || null,
     fiveHour: (s && s.fiveHour) || null,
     sevenDay: (s && s.sevenDay) || null,
     limitsAt: s ? s.updatedAt : 0,
@@ -181,6 +184,51 @@ export function readSessions(ctx: MatchContext, dir = baseDir()): SessionView[] 
     if (v) out.push(v);
   }
   return out;
+}
+
+/**
+ * Our statusline is installed with refreshInterval 30, so Claude Code rewrites
+ * a live session's status file every 30 s even while it sits idle. A status
+ * older than this means the process is gone (terminal killed, window closed:
+ * neither runs the SessionEnd hook).
+ */
+export const HEARTBEAT_MAX_AGE_MS = 90_000;
+/** Without a heartbeat to go by, how long a session that never ended still counts. */
+export const NO_HEARTBEAT_MAX_AGE_MS = 12 * 3600 * 1000;
+
+/**
+ * Whether a session still runs. `heartbeat` says our statusline is installed;
+ * when it is not (no statusline, or someone else's), only the hook records
+ * are left and the old time limit applies.
+ */
+export function isLive(v: SessionView, now: number, heartbeat: boolean): boolean {
+  const beating = heartbeat && v.limitsAt > 0 && now - v.limitsAt < HEARTBEAT_MAX_AGE_MS;
+  // "terminal closed" is our guess, not Claude's word: a heartbeat overrules it.
+  if (v.state === 'ended') return v.endReason === 'terminal_closed' && beating;
+  if (heartbeat) return beating;
+  return now - v.updatedAt < NO_HEARTBEAT_MAX_AGE_MS;
+}
+
+/**
+ * Marks the sessions of a closed terminal as ended. Closing a terminal kills
+ * Claude without running its SessionEnd hook, so the record would otherwise
+ * stay "idle" or "working" for good. Returns how many records it changed.
+ */
+export function markTerminalEnded(termId: string, dir = baseDir(), now = Date.now()): number {
+  const hooksDir = path.join(dir, 'hooks');
+  let changed = 0;
+  for (const [id, rec] of readDir(hooksDir)) {
+    if (rec.termId !== termId || rec.state === 'ended') continue;
+    const file = path.join(hooksDir, id.replace(/[^A-Za-z0-9_.-]/g, '_') + '.json');
+    const next = { ...rec, state: 'ended', stateAt: now, lastEvent: 'TerminalClosed', endReason: 'terminal_closed', updatedAt: now };
+    try {
+      const tmp = `${file}.${process.pid}.${now}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(next));
+      fs.renameSync(tmp, file);
+      changed++;
+    } catch { /* a hook is writing it right now: the next close or cleanup gets it */ }
+  }
+  return changed;
 }
 
 /** Deletes records of sessions that ended over a day ago or went quiet for a week. */

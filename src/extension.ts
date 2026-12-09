@@ -6,7 +6,8 @@ import {
   Account, AccountsSnapshot, accountKeys, applyLiveUsage, busiestPct, newAlerts, parseCswapList, pickBest,
 } from './core/accounts';
 import {
-  MatchContext, SessionState, SessionView, cleanup, latestByTerm, readSessions, writeAccountsCache,
+  MatchContext, SessionState, SessionView, cleanup, isLive, latestByTerm, markTerminalEnded, readSessions,
+  writeAccountsCache,
 } from './core/sessions';
 import { T, makeT, stringsFor } from './core/i18n';
 import { TerminalManager } from './terminals';
@@ -26,7 +27,6 @@ const setup = require('../bin/setup.js') as {
 
 const CSWAP_URL = 'https://github.com/realiti4/claude-swap#installation';
 const SESSION_TICK_MS = 2000;
-const OTHER_SESSION_MAX_AGE_MS = 12 * 3600 * 1000;
 
 function cfg() {
   return vscode.workspace.getConfiguration('claudeManager');
@@ -76,6 +76,9 @@ export class Controller implements vscode.Disposable {
       this.statusItem,
       vscode.window.registerWebviewViewProvider(PanelProvider.viewId, this.panel),
       this.terminals.onDidChange(() => this.render()),
+      this.terminals.onDidClose((termId) => {
+        if (markTerminalEnded(termId)) this.tickSessions();
+      }),
       vscode.window.onDidChangeActiveTerminal(() => this.render()),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (!e.affectsConfiguration('claudeManager')) return;
@@ -459,6 +462,8 @@ export class Controller implements vscode.Disposable {
     const counts = this.terminals.countPerAccount();
     const best = this.best();
     const managedIds = new Set(this.terminals.list().map((x) => x.termId));
+    // Our statusline refreshes every 30 s, which tells live sessions from dead ones.
+    const heartbeat = this.setupState.statusLine === 'ours';
     const activeTerminal = vscode.window.activeTerminal;
     const state = {
       lang: language(),
@@ -489,7 +494,7 @@ export class Controller implements vscode.Disposable {
       }),
       others: this.sessions
         .filter((s) => !(s.termId && managedIds.has(s.termId)))
-        .filter((s) => s.state !== 'ended' && now - s.updatedAt < OTHER_SESSION_MAX_AGE_MS)
+        .filter((s) => isLive(s, now, heartbeat))
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map((s) => ({
           sessionId: s.sessionId,
