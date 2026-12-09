@@ -1,0 +1,169 @@
+body {
+  padding: 0 10px 16px;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--vscode-foreground);
+}
+
+h3 {
+  margin: 0;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 6px;
+}
+
+.section-head .muted-text { margin-left: auto; }
+
+.muted-text, .note, .empty {
+  color: var(--vscode-descriptionForeground);
+  font-size: 11px;
+}
+
+.empty { margin: 4px 0 8px; }
+
+.card {
+  border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent));
+  background: var(--vscode-sideBar-background);
+  border-radius: 4px;
+  padding: 8px;
+  margin-bottom: 6px;
+}
+
+.card.best { border-color: var(--vscode-focusBorder); }
+.card.active { border-left: 3px solid var(--vscode-focusBorder); }
+.card.muted { opacity: 0.6; }
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.title {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clickable { cursor: pointer; }
+.clickable:hover { text-decoration: underline; }
+.star { color: var(--vscode-charts-yellow, #d7ba7d); }
+
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+
+.tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 34px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-size: 11px;
+}
+
+.bar-note {
+  grid-column: 2 / 4;
+  color: var(--vscode-descriptionForeground);
+  font-size: 10px;
+  margin-top: -2px;
+}
+
+.bar-label { color: var(--vscode-descriptionForeground); }
+.bar-pct { text-align: right; font-variant-numeric: tabular-nums; }
+
+.bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.2));
+  overflow: hidden;
+}
+
+.bar-fill { height: 100%; }
+.bar-fill.ok { background: var(--vscode-charts-green, #89d185); }
+.bar-fill.warn { background: var(--vscode-charts-yellow, #d7ba7d); }
+.bar-fill.bad { background: var(--vscode-charts-red, #f48771); }
+
+.state {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  white-space: nowrap;
+  border: 1px solid currentColor;
+}
+
+.state.working { color: var(--vscode-charts-blue, #75beff); }
+.state.waiting { color: var(--vscode-charts-orange, #d18616); }
+.state.idle { color: var(--vscode-charts-green, #89d185); }
+.state.ended { color: var(--vscode-descriptionForeground); }
+
+.actions { display: flex; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+.row-buttons { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+
+button, select {
+  font-family: inherit;
+  font-size: 12px;
+  border: none;
+  border-radius: 2px;
+  padding: 4px 10px;
+  cursor: pointer;
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+
+button:hover { background: var(--vscode-button-hoverBackground); }
+button:disabled { opacity: 0.5; cursor: default; }
+
+button.secondary, select {
+  background: var(--vscode-button-secondaryBackground);
+  color: var(--vscode-button-secondaryForeground);
+}
+
+button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button.small, select.small { font-size: 11px; padding: 2px 8px; }
+
+button.icon {
+  background: transparent;
+  color: var(--vscode-foreground);
+  padding: 0 4px;
+  font-size: 14px;
+}
+
+.banner {
+  margin-top: 10px;
+  padding: 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: var(--vscode-inputValidation-infoBackground, rgba(0, 122, 204, 0.15));
+  border: 1px solid var(--vscode-inputValidation-infoBorder, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.banner.warn {
+  background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.15));
+  border-color: var(--vscode-inputValidation-warningBorder, transparent);
+}
+
+.banner.bad {
+  background: var(--vscode-inputValidation-errorBackground, rgba(190, 17, 0, 0.15));
+  border-color: var(--vscode-inputValidation-errorBorder, transparent);
+}

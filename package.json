@@ -1,0 +1,182 @@
+{
+  "name": "claude-manager",
+  "displayName": "Claude Manager",
+  "description": "Run Claude Code terminals on different subscription accounts (via claude-swap), with per-account usage and per-terminal context in one panel.",
+  "version": "0.1.0",
+  "publisher": "xavis01",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Xavis01/claude-manager"
+  },
+  "bugs": {
+    "url": "https://github.com/Xavis01/claude-manager/issues"
+  },
+  "keywords": [
+    "claude",
+    "claude code",
+    "claude-swap",
+    "terminal",
+    "multi-account"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "claudeManager",
+          "title": "Claude Manager",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "claudeManager": [
+        {
+          "type": "webview",
+          "id": "claudeManager.panel",
+          "name": "Accounts & terminals"
+        }
+      ]
+    },
+    "terminal": {
+      "profiles": [
+        {
+          "id": "claudeManager.pick",
+          "title": "Claude (pick account)",
+          "icon": "sparkle"
+        },
+        {
+          "id": "claudeManager.best",
+          "title": "Claude (most headroom)",
+          "icon": "sparkle"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "claudeManager.newTerminal",
+        "title": "New Claude terminal on account…",
+        "category": "Claude Manager",
+        "icon": "$(add)"
+      },
+      {
+        "command": "claudeManager.newTerminalBest",
+        "title": "New Claude terminal on the account with most headroom",
+        "category": "Claude Manager",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "claudeManager.moveTerminal",
+        "title": "Move this Claude terminal to another account…",
+        "category": "Claude Manager"
+      },
+      {
+        "command": "claudeManager.refresh",
+        "title": "Refresh account usage",
+        "category": "Claude Manager",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "claudeManager.setup",
+        "title": "Set up Claude Code (hooks + status line)",
+        "category": "Claude Manager"
+      },
+      {
+        "command": "claudeManager.removeSetup",
+        "title": "Remove Claude Code hooks + status line",
+        "category": "Claude Manager"
+      },
+      {
+        "command": "claudeManager.addAccount",
+        "title": "Add an account (cswap login)",
+        "category": "Claude Manager"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "claudeManager.newTerminalBest",
+          "when": "view == claudeManager.panel",
+          "group": "navigation@1"
+        },
+        {
+          "command": "claudeManager.newTerminal",
+          "when": "view == claudeManager.panel",
+          "group": "navigation@2"
+        },
+        {
+          "command": "claudeManager.refresh",
+          "when": "view == claudeManager.panel",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Claude Manager",
+      "properties": {
+        "claudeManager.cswapPath": {
+          "type": "string",
+          "default": "cswap",
+          "description": "Path to the cswap executable (claude-swap)."
+        },
+        "claudeManager.pollSeconds": {
+          "type": "number",
+          "default": 90,
+          "minimum": 30,
+          "description": "How often account usage is read with `cswap list --json`. cswap caches and rate-limits its own reads, so lower values rarely help."
+        },
+        "claudeManager.alertPercent": {
+          "type": "number",
+          "default": 85,
+          "minimum": 50,
+          "maximum": 100,
+          "description": "Warn when an account's 5-hour or 7-day usage reaches this percentage."
+        },
+        "claudeManager.notifyWhenDone": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show a notification when a Claude terminal you are not looking at finishes or needs your input."
+        },
+        "claudeManager.terminalLoadPenalty": {
+          "type": "number",
+          "default": 15,
+          "minimum": 0,
+          "description": "When picking the account with most headroom, subtract this many points per Claude terminal already open on it, so new terminals spread across accounts."
+        },
+        "claudeManager.language": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "pt-BR"
+          ],
+          "default": "auto",
+          "description": "Language of the panel and messages. auto follows the editor's display language."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "test": "npm run compile && node --test \"out/test/*.test.js\"",
+    "package": "npm run compile && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^3.2.0",
+    "typescript": "^5.6.0"
+  }
+}
