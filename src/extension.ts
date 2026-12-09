@@ -11,6 +11,7 @@ import {
 } from './core/sessions';
 import { T, makeT, stringsFor } from './core/i18n';
 import { TerminalManager } from './terminals';
+import { TitleCache } from './core/titles';
 import { PanelMessage, PanelProvider } from './panel';
 
 // bin/setup.js is plain JS shared with the command line; out/ and bin/ are siblings.
@@ -58,6 +59,7 @@ export class Controller implements vscode.Disposable {
   private cswapMissing = false;
   private cswapMissingShown = false;
   private setupState = setup.status();
+  private titles = new TitleCache();
   private lastRendered = '';
   private pollTimer?: NodeJS.Timeout;
   private tickTimer?: NodeJS.Timeout;
@@ -371,6 +373,35 @@ export class Controller implements vscode.Disposable {
     void vscode.window.showInformationMessage(this.t('moved', target.number));
   }
 
+  /**
+   * A terminal of ours that came back from a reload without its environment
+   * shows up as an "other" session that still knows its termId. Let the user
+   * point at the terminal it runs in; hovering a choice brings it up.
+   */
+  async linkTerminal(termId: string, slot: number | null): Promise<void> {
+    const managed = new Set(this.terminals.list().map((m) => m.terminal));
+    const candidates = vscode.window.terminals.filter((t) => !managed.has(t));
+    if (!candidates.length) {
+      void vscode.window.showInformationMessage(this.t('noTerminalToLink'));
+      return;
+    }
+    const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { terminal: vscode.Terminal }>();
+    qp.placeholder = this.t('pickTerminalToLink');
+    qp.items = candidates.map((t, i) => ({ label: t.name, description: `${i + 1}`, terminal: t }));
+    qp.onDidChangeActive((items) => items[0] && items[0].terminal.show(true));
+    const picked = await new Promise<vscode.Terminal | undefined>((resolve) => {
+      qp.onDidAccept(() => { resolve(qp.selectedItems[0]?.terminal); qp.hide(); });
+      qp.onDidHide(() => resolve(undefined));
+      qp.show();
+    });
+    qp.dispose();
+    if (!picked) return;
+    const v = this.byTerm.get(termId);
+    this.terminals.adoptAs(picked, termId, (v && v.slot) ?? slot ?? 0);
+    this.prevStates.delete(termId);
+    this.render(true);
+  }
+
   compact(termId: string): void {
     const m = this.terminals.get(termId);
     if (!m) return;
@@ -449,6 +480,7 @@ export class Controller implements vscode.Disposable {
       case 'focus': this.terminals.get(m.termId)?.terminal.show(); break;
       case 'move': void this.moveTerminal(m.termId, m.slot); break;
       case 'compact': this.compact(m.termId); break;
+      case 'link': void this.linkTerminal(m.termId, m.slot); break;
       case 'setup': void this.runSetup(); break;
       case 'refresh': void this.refreshAccounts(); break;
       case 'addAccount': this.addAccount(); break;
@@ -489,6 +521,7 @@ export class Controller implements vscode.Disposable {
           contextTokens: v ? v.contextTokens : null,
           model: v ? v.model : null,
           cwd: v && v.cwd ? path.basename(v.cwd) : null,
+          title: v && v.state !== 'ended' ? this.titles.title(v.sessionId, v.transcriptPath) : null,
           active: m.terminal === activeTerminal,
         };
       }),
@@ -498,6 +531,8 @@ export class Controller implements vscode.Disposable {
         .sort((a, b) => b.updatedAt - a.updatedAt)
         .map((s) => ({
           sessionId: s.sessionId,
+          termId: s.termId,
+          title: this.titles.title(s.sessionId, s.transcriptPath),
           slot: s.slot,
           state: s.state,
           contextPct: s.contextPct,

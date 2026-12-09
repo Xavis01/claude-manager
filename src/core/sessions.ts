@@ -30,6 +30,7 @@ export interface StatusRecord {
   contextSize: number | null;
   costUsd: number | null;
   cwd: string | null;
+  transcriptPath?: string | null;
   fiveHour?: LimitReading | null;
   sevenDay?: LimitReading | null;
   updatedAt: number;
@@ -140,7 +141,7 @@ export function mergeSession(
     contextPct: s ? s.contextPct : null,
     contextTokens: s ? s.contextTokens : null,
     cwd: (s && s.cwd) || (h && h.cwd) || null,
-    transcriptPath: (h && h.transcriptPath) || null,
+    transcriptPath: (h && h.transcriptPath) || (s && s.transcriptPath) || null,
     endReason: (h && h.endReason) || null,
     fiveHour: (s && s.fiveHour) || null,
     sevenDay: (s && s.sevenDay) || null,

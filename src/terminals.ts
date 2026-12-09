@@ -118,6 +118,15 @@ export class TerminalManager implements vscode.Disposable {
     }
   }
 
+  /** Ties a terminal the extension lost track of back to its termId. */
+  adoptAs(t: vscode.Terminal, termId: string, slot: number): void {
+    const old = this.byId.get(termId);
+    if (old && old.terminal !== t) this.byId.delete(termId);
+    this.byId.set(termId, { termId, terminal: t, slot });
+    this.remember(t, termId);
+    this.changed.fire();
+  }
+
   list(): ManagedTerminal[] {
     return [...this.byId.values()];
   }

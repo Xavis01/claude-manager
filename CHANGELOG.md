@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4 (2026-12-09)
+
+- Each terminal and session card shows the conversation's title: the one you gave it (/rename, branch) or else the one Claude Code generated. Hover for the terminal name.
+- "Link to terminal" on other sessions that Claude Manager opened but lost track of (window reload): pick the terminal from a list that brings each one up as you move through it, and it is managed again.
+- The statusline records the transcript path, so sessions without hook records get a title too.
+
 ## 0.1.3 (2026-12-09)
 
 - Claude terminals stay under "Claude terminals" after a window reload. The editor reconnects them without their creation options, so the extension lost track of them and listed their sessions as "other". It now remembers each terminal by its shell's process id.

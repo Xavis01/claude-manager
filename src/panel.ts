@@ -8,6 +8,7 @@ export type PanelMessage =
   | { type: 'focus'; termId: string }
   | { type: 'move'; termId: string; slot: number }
   | { type: 'compact'; termId: string }
+  | { type: 'link'; termId: string; slot: number | null }
   | { type: 'setup' }
   | { type: 'refresh' }
   | { type: 'addAccount' };

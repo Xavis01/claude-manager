@@ -62,7 +62,7 @@ Everything stays on your machine. No network calls besides the ones cswap and Cl
 - **Moving a working agent interrupts it.** The panel asks first. Files on disk are never touched.
 - **An empty conversation can't be resumed** (Claude Code saves nothing until the first message), so moving a brand-new terminal starts a fresh session on the other account.
 - **"Needs you" is detected for permission prompts.** After you answer one, the state goes back to working when Claude writes again.
-- **Terminals opened outside the extension** (plain `claude`) appear under "Other Claude sessions", read only, while they are running. A session counts as running while its status line keeps refreshing (every 30 s); closed or killed ones drop off within about a minute and a half.
+- **Terminals opened outside the extension** (plain `claude`) appear under "Other Claude sessions", read only, while they are running. A session counts as running while its status line keeps refreshing (every 30 s); closed or killed ones drop off within about a minute and a half. If a terminal Claude Manager opened ends up there (a window reload can lose track of it), use "Link to terminal" on its card.
 - **Account names** in the panel are the cswap alias, or the part of the email before `@`. Set an alias with `cswap alias 2 work`.
 - **Windows:** without Developer Mode, cswap copies `settings.json` into each account profile at every launch instead of linking it. Changes you make to settings inside a session are then lost at the next launch. Turning Developer Mode on avoids it.
 

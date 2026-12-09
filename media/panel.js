@@ -98,7 +98,7 @@
     const st = t.state || 'idle';
     return el('div', { class: `card term${t.active ? ' active' : ''}` },
       el('div', { class: 'card-head' },
-        el('span', { class: 'title clickable', onclick: () => send({ type: 'focus', termId: t.termId }) }, t.name),
+        el('span', { class: 'title clickable', title: t.title ? `${t.title}\n${t.name}` : t.name, onclick: () => send({ type: 'focus', termId: t.termId }) }, t.title || t.name),
         el('span', { class: `state ${st}` }, t.state ? S(`state_${t.state}`) : S('noData')),
       ),
       el('div', { class: 'tags' },
@@ -118,14 +118,17 @@
   function otherCard(s) {
     return el('div', { class: 'card other' },
       el('div', { class: 'card-head' },
-        el('span', { class: 'title' }, s.cwd || s.sessionId.slice(0, 8)),
+        el('span', { class: 'title', title: s.title || '' }, s.title || s.cwd || s.sessionId.slice(0, 8)),
         el('span', { class: `state ${s.state}` }, S(`state_${s.state}`)),
       ),
       el('div', { class: 'tags' },
         el('span', { class: 'tag' }, accountName(s.slot)),
+        s.title && s.cwd ? el('span', { class: 'tag' }, s.cwd) : null,
         s.model ? el('span', { class: 'tag' }, s.model) : null,
       ),
       bar(S('context'), s.contextPct, null),
+      s.termId ? el('div', { class: 'actions' },
+        el('button', { class: 'small secondary', title: S('linkHint'), onclick: () => send({ type: 'link', termId: s.termId, slot: s.slot }) }, S('link'))) : null,
     );
   }
 

@@ -5,6 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { applyLiveUsage, busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
 import { deriveState, isLive, latestByTerm, markTerminalEnded, mergeSession, readSessions, slotByReset, slotFromConfigDir, cleanup } from '../core/sessions';
+import { TitleCache, pickTitle, titlesIn } from '../core/titles';
 import { makeT } from '../core/i18n';
 
 const FUTURE = new Date(Date.now() + 3600_000).toISOString();
@@ -244,5 +245,28 @@ test('markTerminalEnded ends only the open sessions of that terminal', () => {
   assert.equal(read('a').endReason, 'terminal_closed');
   assert.equal(read('b').endReason, 'clear');
   assert.equal(read('c').state, 'working');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('titles: custom beats AI, newest wins, tail and appends are read', () => {
+  assert.deepEqual(titlesIn([
+    '{"type":"ai-title","aiTitle":"Old AI"}',
+    '{"type":"custom-title","customTitle":"Mine"}',
+    '{"type":"ai-title","aiTitle":"New AI"}',
+    '{"type":"user","message":"x"}',
+    '{"type":"ai-ti', // cut line
+  ].join('\n')), { custom: 'Mine', ai: 'New AI' });
+  assert.equal(pickTitle({ custom: null, ai: 'A' }), 'A');
+  assert.equal(pickTitle({ custom: null, ai: null }), null);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-test-'));
+  fs.mkdirSync(path.join(dir, 'proj'));
+  const f = path.join(dir, 'proj', 'sid.jsonl');
+  fs.writeFileSync(f, '{"type":"ai-title","aiTitle":"First"}\n' + 'x'.repeat(300 * 1024) + '\n');
+  const cache = new TitleCache(() => [dir]);
+  assert.equal(cache.title('sid', null), 'First'); // found by id, beyond the tail
+  fs.appendFileSync(f, '{"type":"custom-title","customTitle":"Renamed"}\n');
+  assert.equal(cache.title('sid', f), 'Renamed');
+  assert.equal(cache.title('nope', null), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });

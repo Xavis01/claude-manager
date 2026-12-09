@@ -80,6 +80,7 @@ function build(input, configDir) {
     sevenDay: windowInfo(rl.seven_day),
     costUsd: input.cost ? num(input.cost.total_cost_usd) : null,
     cwd: input.cwd || (input.workspace && input.workspace.current_dir) || null,
+    transcriptPath: input.transcript_path || null,
     updatedAt: Date.now(),
   };
 }
