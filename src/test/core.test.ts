@@ -3,7 +3,7 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { applyLiveUsage, busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
+import { applyLiveUsage, bestReading, busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
 import { deriveState, isLive, latestByTerm, markTerminalEnded, mergeSession, readSessions, slotByReset, slotFromConfigDir, cleanup } from '../core/sessions';
 import { TitleCache, pickTitle, scanChunk, titlesIn } from '../core/titles';
 import { makeT } from '../core/i18n';
@@ -297,4 +297,18 @@ test('conversation: first and last typed messages, short chat falls back to the 
   fs.appendFileSync(f, '{"type":"user","message":{"role":"user","content":"agora o arco"}}\n');
   assert.equal(cache.conversation('big', f)?.lastPrompt, 'agora o arco');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('applyLiveUsage takes the highest reading of a window, not the latest timestamp', () => {
+  const now = Date.now();
+  const snap = parseCswapList(JSON.stringify({ schemaVersion: 1, activeAccountNumber: 1, accounts: [row(1, 40, 5, { usageAgeSeconds: 600 })] }), now);
+  const reset = Date.parse(snap.accounts[0].fiveHour!.resetsAt!);
+  const idle = { slot: 1, fiveHour: { pct: 53, resetsAt: reset }, sevenDay: { pct: 7, resetsAt: null }, limitsAt: now - 1000 };
+  const busy = { slot: 1, fiveHour: { pct: 88, resetsAt: reset }, sevenDay: { pct: 12, resetsAt: null }, limitsAt: now - 20_000 };
+  for (const order of [[idle, busy], [busy, idle]]) {
+    const out = applyLiveUsage(snap, order);
+    assert.equal(out[0].fiveHour?.pct, 88);
+  }
+  assert.equal(bestReading([{ pct: 90, resetsAt: now + 1000 }, { pct: 5, resetsAt: now + 3 * 3600_000 }], now)?.pct, 5); // new window wins
+  assert.equal(bestReading([{ pct: 90, resetsAt: now - 1000 }], now), null); // expired
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.6 (2026-12-09)
+
+- Account bars no longer flip between two numbers. Each session reports the usage it saw on its own last request, and an idle one keeps repeating an old, lower number every 30 s. Within one window usage only grows, so the panel now takes the highest reading of the current window instead of the latest one.
+
 ## 0.1.5 (2026-12-09)
 
 - Each card shows your last message under the conversation title, on one line.

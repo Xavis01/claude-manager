@@ -181,6 +181,29 @@ function clockFor(resetMs: number, weekly: boolean): string {
   return `${mon} ${d.getDate()} ${hm}`;
 }
 
+/**
+ * The truest reading of one window across sessions. Each session reports the
+ * usage it saw on its own last API call, and the statusline rewrites that
+ * every 30 s, so an idle session repeats an old, lower number with a fresh
+ * timestamp. Within one window usage only grows: the latest window wins, and
+ * within it the highest percentage.
+ */
+export function bestReading(
+  rs: Array<{ pct: number; resetsAt: number | null } | null | undefined>,
+  now: number,
+): { pct: number; resetsAt: number | null } | null {
+  const TOL = 3 * 60 * 1000;
+  let best: { pct: number; resetsAt: number | null } | null = null;
+  for (const r of rs) {
+    if (!r || (r.resetsAt != null && r.resetsAt <= now)) continue;
+    if (!best) { best = r; continue; }
+    if (r.resetsAt != null && (best.resetsAt == null || r.resetsAt > best.resetsAt + TOL)) { best = r; continue; }
+    if (best.resetsAt != null && r.resetsAt != null && r.resetsAt < best.resetsAt - TOL) continue;
+    if (r.pct > best.pct) best = r;
+  }
+  return best;
+}
+
 function liveWindow(
   w: UsageWindow | null,
   r: { pct: number; resetsAt: number | null } | null,
@@ -197,7 +220,9 @@ function liveWindow(
     if (cswapReset != null && r.resetsAt < cswapReset - 3 * 60 * 1000) return w;
   }
   const sameReset = w && r.resetsAt != null && ms(w.resetsAt) != null && Math.abs(ms(w.resetsAt)! - r.resetsAt) < 3 * 60 * 1000;
-  if (w && (sameReset || r.resetsAt == null)) return { ...w, pct: r.pct };
+  // Within one window usage only grows: the higher of the two readings is the newer one.
+  if (w && sameReset) return { ...w, pct: Math.max(w.pct ?? 0, r.pct) };
+  if (w && r.resetsAt == null) return { ...w, pct: r.pct };
   return {
     pct: r.pct,
     resetsAt: r.resetsAt != null ? new Date(r.resetsAt).toISOString() : (w ? w.resetsAt : null),
@@ -214,14 +239,10 @@ function liveWindow(
 export function applyLiveUsage(snapshot: AccountsSnapshot, readings: LiveReading[], now = Date.now()): Account[] {
   return snapshot.accounts.map((a) => {
     const cswapAt = snapshot.fetchedAt - (a.usageAgeSeconds ?? 0) * 1000;
-    let newest: LiveReading | null = null;
-    for (const r of readings) {
-      if (r.slot !== a.number || (!r.fiveHour && !r.sevenDay) || r.limitsAt <= cswapAt) continue;
-      if (!newest || r.limitsAt > newest.limitsAt) newest = r;
-    }
-    if (!newest) return a;
-    const fiveHour = liveWindow(a.fiveHour, newest.fiveHour, false, now);
-    const sevenDay = liveWindow(a.sevenDay, newest.sevenDay, true, now);
+    const mine = readings.filter((r) => r.slot === a.number && (r.fiveHour || r.sevenDay) && r.limitsAt > cswapAt);
+    if (!mine.length) return a;
+    const fiveHour = liveWindow(a.fiveHour, bestReading(mine.map((r) => r.fiveHour), now), false, now);
+    const sevenDay = liveWindow(a.sevenDay, bestReading(mine.map((r) => r.sevenDay), now), true, now);
     if (fiveHour === a.fiveHour && sevenDay === a.sevenDay) return a; // nothing usable
     return { ...a, fiveHour, sevenDay, stale: false, live: true };
   });
