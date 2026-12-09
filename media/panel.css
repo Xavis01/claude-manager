@@ -61,6 +61,12 @@ h3 {
 
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
 
+.tag.live {
+  background: transparent;
+  color: var(--vscode-charts-green, #89d185);
+  border: 1px solid currentColor;
+}
+
 .tag {
   font-size: 10px;
   padding: 1px 5px;
@@ -91,7 +97,8 @@ h3 {
 .bar {
   height: 6px;
   border-radius: 3px;
-  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.2));
+  /* the unused part: a faded grey that reads on light and dark themes */
+  background: rgba(128, 128, 128, 0.28);
   overflow: hidden;
 }
 

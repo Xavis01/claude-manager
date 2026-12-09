@@ -23,6 +23,8 @@ export interface Account {
   stale: boolean;
   usableAt: string | null;
   usageAgeSeconds: number | null;
+  /** True when the numbers come from a running session, newer than cswap's reading. */
+  live?: boolean;
 }
 
 export interface AccountsSnapshot {
@@ -144,4 +146,83 @@ export function newAlerts(accounts: Account[], threshold: number, seen: Set<stri
     }
   }
   return out;
+}
+
+// ---- live usage from running sessions ------------------------------------
+
+export interface LiveReading {
+  slot: number | null;
+  fiveHour: { pct: number; resetsAt: number | null } | null;
+  sevenDay: { pct: number; resetsAt: number | null } | null;
+  limitsAt: number;
+}
+
+function ms(iso: string | null): number | null {
+  if (!iso) return null;
+  const t = Date.parse(iso);
+  return isNaN(t) ? null : t;
+}
+
+export function accountKeys(accounts: Account[]) {
+  return accounts.map((a) => ({
+    number: a.number,
+    fiveHourResetsAt: ms(a.fiveHour ? a.fiveHour.resetsAt : null),
+    sevenDayResetsAt: ms(a.sevenDay ? a.sevenDay.resetsAt : null),
+  }));
+}
+
+function pad(n: number) { return String(n).padStart(2, '0'); }
+
+function clockFor(resetMs: number, weekly: boolean): string {
+  const d = new Date(resetMs);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (!weekly) return hm;
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()];
+  return `${mon} ${d.getDate()} ${hm}`;
+}
+
+function liveWindow(
+  w: UsageWindow | null,
+  r: { pct: number; resetsAt: number | null } | null,
+  weekly: boolean,
+  now: number,
+): UsageWindow | null {
+  if (!r) return w;
+  // A session that has not replied since its window reset still reports the
+  // old window: ignore it once that reset has passed, or once cswap already
+  // sees a later window.
+  if (r.resetsAt != null) {
+    if (r.resetsAt <= now) return w;
+    const cswapReset = w ? ms(w.resetsAt) : null;
+    if (cswapReset != null && r.resetsAt < cswapReset - 3 * 60 * 1000) return w;
+  }
+  const sameReset = w && r.resetsAt != null && ms(w.resetsAt) != null && Math.abs(ms(w.resetsAt)! - r.resetsAt) < 3 * 60 * 1000;
+  if (w && (sameReset || r.resetsAt == null)) return { ...w, pct: r.pct };
+  return {
+    pct: r.pct,
+    resetsAt: r.resetsAt != null ? new Date(r.resetsAt).toISOString() : (w ? w.resetsAt : null),
+    clock: r.resetsAt != null ? clockFor(r.resetsAt, weekly) : (w ? w.clock : null),
+    countdown: null,
+  };
+}
+
+/**
+ * Claude Code tells the statusline each account's usage after every reply.
+ * Where a running session read its account more recently than cswap did,
+ * show that reading: the bars then move as you work instead of every few minutes.
+ */
+export function applyLiveUsage(snapshot: AccountsSnapshot, readings: LiveReading[], now = Date.now()): Account[] {
+  return snapshot.accounts.map((a) => {
+    const cswapAt = snapshot.fetchedAt - (a.usageAgeSeconds ?? 0) * 1000;
+    let newest: LiveReading | null = null;
+    for (const r of readings) {
+      if (r.slot !== a.number || (!r.fiveHour && !r.sevenDay) || r.limitsAt <= cswapAt) continue;
+      if (!newest || r.limitsAt > newest.limitsAt) newest = r;
+    }
+    if (!newest) return a;
+    const fiveHour = liveWindow(a.fiveHour, newest.fiveHour, false, now);
+    const sevenDay = liveWindow(a.sevenDay, newest.sevenDay, true, now);
+    if (fiveHour === a.fiveHour && sevenDay === a.sevenDay) return a; // nothing usable
+    return { ...a, fiveHour, sevenDay, stale: false, live: true };
+  });
 }

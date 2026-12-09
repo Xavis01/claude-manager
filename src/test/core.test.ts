@@ -3,8 +3,8 @@ import * as assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
-import { deriveState, latestByTerm, mergeSession, readSessions, slotFromConfigDir, cleanup } from '../core/sessions';
+import { applyLiveUsage, busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
+import { deriveState, latestByTerm, mergeSession, readSessions, slotByReset, slotFromConfigDir, cleanup } from '../core/sessions';
 import { makeT } from '../core/i18n';
 
 const FUTURE = new Date(Date.now() + 3600_000).toISOString();
@@ -112,7 +112,7 @@ test('mergeSession uses the active account when there is no profile dir', () => 
   const v = mergeSession(
     { sessionId: 's', termId: 't', configDir: null, cwd: '/p', state: 'idle', stateAt: 1, lastEvent: 'Stop', updatedAt: 2 },
     { sessionId: 's', configDir: null, model: 'Opus', contextPct: 42, contextTokens: 84000, contextSize: 200000, costUsd: 0, cwd: '/p', updatedAt: 3 },
-    7,
+    { activeNumber: 7, keys: [] },
   );
   assert.equal(v?.slot, 7);
   assert.equal(v?.contextPct, 42);
@@ -139,7 +139,7 @@ test('readSessions and cleanup work on a real directory', () => {
   fs.writeFileSync(path.join(dir, 'status', 'a.json'), JSON.stringify({ sessionId: 'a', contextPct: 10, updatedAt: now }));
   fs.writeFileSync(path.join(dir, 'hooks', 'old.json'), JSON.stringify({ sessionId: 'old', state: 'ended', stateAt: 0, updatedAt: now - 3 * 86400_000 }));
   fs.writeFileSync(path.join(dir, 'hooks', 'broken.json'), '{not json');
-  const list = readSessions(1, dir);
+  const list = readSessions({ activeNumber: 1, keys: [] }, dir);
   assert.equal(list.find((s) => s.sessionId === 'a')?.contextPct, 10);
   assert.equal(cleanup(dir, now), 1);
   assert.ok(!fs.existsSync(path.join(dir, 'hooks', 'old.json')));
@@ -149,4 +149,70 @@ test('readSessions and cleanup work on a real directory', () => {
 test('i18n fills placeholders and picks Portuguese', () => {
   assert.equal(makeT('pt-br')('headroom', 30), '30% livre');
   assert.equal(makeT('en')('headroom', 30), '30% left');
+});
+
+const H = 3600_000;
+const KEYS = [
+  { number: 1, fiveHourResetsAt: 10 * H, sevenDayResetsAt: 100 * H },
+  { number: 3, fiveHourResetsAt: 6 * H, sevenDayResetsAt: 90 * H },
+];
+
+test('slotByReset identifies the account from reset times', () => {
+  assert.equal(slotByReset(KEYS, { pct: 99, resetsAt: 6 * H + 60_000 }, null), 3);
+  assert.equal(slotByReset(KEYS, { pct: 5, resetsAt: 10 * H }, { pct: 1, resetsAt: 100 * H }), 1);
+  assert.equal(slotByReset(KEYS, { pct: 5, resetsAt: 50 * H }, null), null);
+  // Same 5h reset on two accounts: the weekly one decides.
+  const twins = [{ ...KEYS[0] }, { ...KEYS[1], fiveHourResetsAt: 10 * H }];
+  assert.equal(slotByReset(twins, { pct: 1, resetsAt: 10 * H }, { pct: 1, resetsAt: 90 * H }), 3);
+  assert.equal(slotByReset(twins, { pct: 1, resetsAt: 10 * H }, null), null);
+});
+
+test('mergeSession puts a profile-less session on the account its resets match, not the default', () => {
+  const v = mergeSession(
+    { sessionId: 's', termId: null, configDir: null, cwd: null, state: 'idle', stateAt: 1, lastEvent: 'Stop', updatedAt: 2 },
+    { sessionId: 's', configDir: null, model: null, contextPct: null, contextTokens: null, contextSize: null, costUsd: null, cwd: null,
+      fiveHour: { pct: 100, resetsAt: 6 * H }, sevenDay: { pct: 55, resetsAt: 90 * H }, updatedAt: 3 },
+    { activeNumber: 1, keys: KEYS },
+  );
+  assert.equal(v?.slot, 3);
+});
+
+test('applyLiveUsage lays newer session readings over cswap numbers', () => {
+  const now = Date.now();
+  const snap = parseCswapList(JSON.stringify({ schemaVersion: 1, activeAccountNumber: 1, accounts: [
+    row(1, 10, 5, { usageAgeSeconds: 120 }),
+    row(2, 40, 20, { usageAgeSeconds: 0 }),
+  ] }), now);
+  const resetMs = Date.parse(snap.accounts[0].fiveHour!.resetsAt!);
+  const out = applyLiveUsage(snap, [
+    { slot: 1, fiveHour: { pct: 27, resetsAt: resetMs }, sevenDay: { pct: 6, resetsAt: null }, limitsAt: now - 10_000 },
+    { slot: 1, fiveHour: { pct: 15, resetsAt: resetMs }, sevenDay: null, limitsAt: now - 60_000 },
+    { slot: 2, fiveHour: { pct: 90, resetsAt: null }, sevenDay: null, limitsAt: now - 1000 }, // older than cswap's read
+  ]);
+  assert.equal(out[0].fiveHour?.pct, 27);
+  assert.equal(out[0].fiveHour?.clock, '17:09'); // same window: cswap's clock kept
+  assert.equal(out[0].sevenDay?.pct, 6);
+  assert.equal(out[0].live, true);
+  assert.equal(out[1].fiveHour?.pct, 40);
+  assert.ok(!out[1].live);
+});
+
+test('applyLiveUsage follows a window that reset since cswap read it', () => {
+  const now = Date.now();
+  const snap = parseCswapList(JSON.stringify({ schemaVersion: 1, activeAccountNumber: 1, accounts: [row(1, 100, 5, { usageAgeSeconds: 600 })] }), now);
+  const newReset = new Date(now + 4 * H);
+  const out = applyLiveUsage(snap, [{ slot: 1, fiveHour: { pct: 3, resetsAt: newReset.getTime() }, sevenDay: null, limitsAt: now }]);
+  assert.equal(out[0].fiveHour?.pct, 3);
+  assert.equal(out[0].fiveHour?.resetsAt, newReset.toISOString());
+  assert.equal(out[0].fiveHour?.clock, `${String(newReset.getHours()).padStart(2, '0')}:${String(newReset.getMinutes()).padStart(2, '0')}`);
+});
+
+test('applyLiveUsage ignores a session still reporting a window that already reset', () => {
+  const now = Date.now();
+  const snap = parseCswapList(JSON.stringify({ schemaVersion: 1, activeAccountNumber: 1, accounts: [row(3, 2, 55, { usageAgeSeconds: 30 })] }), now);
+  const out = applyLiveUsage(snap, [
+    { slot: 3, fiveHour: { pct: 99, resetsAt: now - 5 * 60_000 }, sevenDay: null, limitsAt: now },
+  ], now);
+  assert.equal(out[0].fiveHour?.pct, 2);
+  assert.ok(!out[0].live);
 });

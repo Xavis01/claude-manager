@@ -91,6 +91,22 @@ test('statusline prints a line and saves context and limits', () => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
+test('statusline names the account by its reset time when there is no cswap profile', () => {
+  const home = tmp();
+  fs.writeFileSync(path.join(home, 'accounts.json'), JSON.stringify({
+    activeNumber: 1,
+    accounts: {
+      1: { label: 'me', fiveHourResetsAt: 1765300000000, sevenDayResetsAt: null },
+      3: { label: 'other', fiveHourResetsAt: 1765280000000, sevenDayResetsAt: null },
+    },
+  }));
+  const r = run('cm-statusline.js', {
+    session_id: 's-reset', rate_limits: { five_hour: { used_percentage: 100, resets_at: 1765280000 } },
+  }, { CLAUDE_MANAGER_HOME: home, CLAUDE_CONFIG_DIR: '' });
+  assert.match(r.stdout.replace(/\x1b\[[0-9;]*m/g, ''), /#3 other/);
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
 test('statusline computes context when used_percentage is missing, and survives empty input', () => {
   const home = tmp();
   let r = run('cm-statusline.js', {

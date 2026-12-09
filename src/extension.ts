@@ -3,10 +3,10 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import {
-  Account, AccountsSnapshot, busiestPct, newAlerts, parseCswapList, pickBest,
+  Account, AccountsSnapshot, accountKeys, applyLiveUsage, busiestPct, newAlerts, parseCswapList, pickBest,
 } from './core/accounts';
 import {
-  SessionState, SessionView, cleanup, latestByTerm, readSessions, writeAccountsCache,
+  MatchContext, SessionState, SessionView, cleanup, latestByTerm, readSessions, writeAccountsCache,
 } from './core/sessions';
 import { T, makeT, stringsFor } from './core/i18n';
 import { TerminalManager } from './terminals';
@@ -49,6 +49,8 @@ export class Controller implements vscode.Disposable {
   private t: T = makeT(language());
   private snapshot: AccountsSnapshot = { activeNumber: null, accounts: [], fetchedAt: 0 };
   private sessions: SessionView[] = [];
+  /** cswap's accounts, with newer usage from running sessions laid over them. */
+  private live: Account[] = [];
   byTerm = new Map<string, SessionView>();
   private prevStates = new Map<string, SessionState>();
   private seenAlerts = new Set<string>();
@@ -142,7 +144,10 @@ export class Controller implements vscode.Disposable {
       const text = await this.runCswap(['list', '--json']);
       this.cswapMissing = false;
       this.snapshot = parseCswapList(text);
-      try { writeAccountsCache(this.snapshot.activeNumber, this.snapshot.accounts); } catch { /* statusline falls back to #slot */ }
+      try {
+        writeAccountsCache(this.snapshot.activeNumber, this.snapshot.accounts, accountKeys(this.snapshot.accounts));
+      } catch { /* statusline falls back to #slot */ }
+      this.live = applyLiveUsage(this.snapshot, this.sessions);
       this.checkAlerts();
     } catch (e: any) {
       if (e && e.code === 'ENOENT') {
@@ -164,7 +169,7 @@ export class Controller implements vscode.Disposable {
 
   private checkAlerts(): void {
     const threshold = cfg().get<number>('alertPercent', 85);
-    for (const a of newAlerts(this.snapshot.accounts, threshold, this.seenAlerts)) {
+    for (const a of newAlerts(this.live, threshold, this.seenAlerts)) {
       this.seenAlerts.add(a.key);
       void vscode.window.showWarningMessage(
         this.t('alert', a.account.number, a.account.label, Math.round(a.pct), a.window),
@@ -174,9 +179,15 @@ export class Controller implements vscode.Disposable {
 
   // ---- sessions ----------------------------------------------------------
 
+  private matchContext(): MatchContext {
+    return { activeNumber: this.snapshot.activeNumber, keys: accountKeys(this.snapshot.accounts) };
+  }
+
   private tickSessions(): void {
-    this.sessions = readSessions(this.snapshot.activeNumber);
+    this.sessions = readSessions(this.matchContext());
     this.byTerm = latestByTerm(this.sessions);
+    this.live = applyLiveUsage(this.snapshot, this.sessions);
+    this.checkAlerts();
     const notify = cfg().get<boolean>('notifyWhenDone', true);
     for (const m of this.terminals.list()) {
       const v = this.byTerm.get(m.termId);
@@ -203,7 +214,7 @@ export class Controller implements vscode.Disposable {
     return new Promise((resolve) => {
       const started = Date.now();
       const check = () => {
-        const s = readSessions(this.snapshot.activeNumber).find((x) => x.sessionId === sessionId);
+        const s = readSessions(this.matchContext()).find((x) => x.sessionId === sessionId);
         if (s && s.state === 'ended') return resolve(true);
         if (Date.now() - started > timeoutMs) return resolve(false);
         setTimeout(check, 400);
@@ -219,12 +230,12 @@ export class Controller implements vscode.Disposable {
   }
 
   private account(slot: number): Account | undefined {
-    return this.snapshot.accounts.find((a) => a.number === slot);
+    return this.live.find((a) => a.number === slot);
   }
 
   private best(): Account | null {
     return pickBest(
-      this.snapshot.accounts,
+      this.live,
       this.terminals.countPerAccount(),
       cfg().get<number>('terminalLoadPenalty', 15),
     );
@@ -234,7 +245,7 @@ export class Controller implements vscode.Disposable {
     if (!this.snapshot.fetchedAt) await this.refreshAccounts();
     const best = this.best();
     const counts = this.terminals.countPerAccount();
-    const items = this.snapshot.accounts
+    const items = this.live
       .filter((a) => a.number !== excludeSlot)
       .map((a) => {
         const used = busiestPct(a);
@@ -457,7 +468,7 @@ export class Controller implements vscode.Disposable {
       error: this.snapshot.error || null,
       fetchedAt: this.snapshot.fetchedAt,
       bestNumber: best ? best.number : null,
-      accounts: this.snapshot.accounts.map((a) => ({
+      accounts: this.live.map((a) => ({
         ...a,
         busiest: busiestPct(a, now),
         openTerminals: counts.get(a.number) || 0,
@@ -497,7 +508,7 @@ export class Controller implements vscode.Disposable {
   }
 
   private renderStatusBar(): void {
-    const accs = this.snapshot.accounts;
+    const accs = this.live;
     if (!accs.length) {
       this.statusItem.hide();
       return;

@@ -79,7 +79,23 @@ function slotFromConfigDir(configDir) {
   return m ? Number(m[1]) : null;
 }
 
+// A session with no cswap profile runs on whatever the default login was when
+// it started. Each account's windows reset at their own time, so the reset
+// times Claude Code reports identify the account. `accounts` is the cache the
+// extension writes: { "<slot>": { fiveHourResetsAt, sevenDayResetsAt } }.
+const RESET_TOLERANCE_MS = 3 * 60 * 1000;
+
+function slotByReset(accounts, fiveResetMs, sevenResetMs) {
+  const entries = Object.entries(accounts || {}).map(([n, a]) => ({ n: Number(n), a: a || {} }));
+  const near = (x, y) => x != null && y != null && Math.abs(x - y) <= RESET_TOLERANCE_MS;
+  let found = fiveResetMs != null ? entries.filter((e) => near(e.a.fiveHourResetsAt, fiveResetMs)) : [];
+  if (found.length > 1 && sevenResetMs != null) found = found.filter((e) => near(e.a.sevenDayResetsAt, sevenResetMs));
+  if (!found.length && sevenResetMs != null) found = entries.filter((e) => near(e.a.sevenDayResetsAt, sevenResetMs));
+  return found.length === 1 ? found[0].n : null;
+}
+
 module.exports = {
+  slotByReset,
   baseDir, hooksDir, statusDir, accountsFile, hookFile, statusFile,
   readJson, writeJsonAtomic, readStdin, logError, slotFromConfigDir, safeName,
 };

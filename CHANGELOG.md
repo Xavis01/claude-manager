@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 (2026-12-09)
+
+- Account bars update live: every Claude terminal reports its account's 5h/7d usage after each reply, and the panel uses it when it is newer than claude-swap's reading (marked "live").
+- Sessions started without a claude-swap profile are matched to their real account by the reset times Claude Code reports, instead of being assumed to be on today's default login. Fixes terminals opened before a login change showing the wrong account.
+- The unused part of each bar is drawn in faded grey.
+
 ## 0.1.0 (2026-12-09)
 
 First release: terminals per account, account usage panel, per-terminal context and state, move a terminal to another account, alerts and notifications.

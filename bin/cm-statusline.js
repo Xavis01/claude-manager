@@ -50,10 +50,17 @@ function windowInfo(w) {
   return pct == null ? null : { pct, resetsAt: toEpochMs(w.resets_at) };
 }
 
-function accountLabel(configDir) {
+function accountLabel(configDir, rec) {
   const cache = c.readJson(c.accountsFile());
   let slot = c.slotFromConfigDir(configDir);
-  if (slot == null && cache) slot = cache.activeNumber;
+  if (slot == null && cache) {
+    slot = c.slotByReset(
+      cache.accounts,
+      rec && rec.fiveHour ? rec.fiveHour.resetsAt : null,
+      rec && rec.sevenDay ? rec.sevenDay.resetsAt : null,
+    );
+    if (slot == null) slot = cache.activeNumber;
+  }
   if (slot == null) return null;
   const acc = cache && cache.accounts && cache.accounts[String(slot)];
   return acc && acc.label ? `#${slot} ${acc.label}` : `#${slot}`;
@@ -103,7 +110,7 @@ async function main() {
   if (rec.sessionId) {
     try { c.writeJsonAtomic(c.statusFile(rec.sessionId), rec); } catch (e) { c.logError('cm-statusline', e); }
   }
-  process.stdout.write(render(rec, accountLabel(configDir)) + '\n');
+  process.stdout.write(render(rec, accountLabel(configDir, rec)) + '\n');
 }
 
 if (require.main === module) {

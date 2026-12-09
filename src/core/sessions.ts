@@ -30,7 +30,28 @@ export interface StatusRecord {
   contextSize: number | null;
   costUsd: number | null;
   cwd: string | null;
+  fiveHour?: LimitReading | null;
+  sevenDay?: LimitReading | null;
   updatedAt: number;
+}
+
+/** An account-wide usage window as Claude Code reports it to the statusline. */
+export interface LimitReading {
+  pct: number;
+  /** Epoch ms. */
+  resetsAt: number | null;
+}
+
+/** What is needed to tell which account a session runs on. */
+export interface AccountKey {
+  number: number;
+  fiveHourResetsAt: number | null;
+  sevenDayResetsAt: number | null;
+}
+
+export interface MatchContext {
+  activeNumber: number | null;
+  keys: AccountKey[];
 }
 
 export interface SessionView {
@@ -46,6 +67,10 @@ export interface SessionView {
   cwd: string | null;
   /** Where Claude Code keeps the conversation; it only exists once there is a message. */
   transcriptPath: string | null;
+  /** Account usage this session last saw, and when (statusline time). */
+  fiveHour: LimitReading | null;
+  sevenDay: LimitReading | null;
+  limitsAt: number;
   updatedAt: number;
 }
 
@@ -57,6 +82,28 @@ export function slotFromConfigDir(configDir: string | null | undefined): number 
   if (!configDir) return null;
   const m = /^(\d+)-/.exec(path.basename(configDir.replace(/[\\/]+$/, '')));
   return m ? Number(m[1]) : null;
+}
+
+const RESET_TOLERANCE_MS = 3 * 60 * 1000;
+
+/**
+ * Which account a session without a cswap profile runs on. Such a session uses
+ * whatever the default login was when it started, which may not be today's
+ * default. Every account's windows reset at their own time, so the reset
+ * times Claude Code reports to the statusline identify the account.
+ * Returns null when nothing or more than one account matches.
+ */
+export function slotByReset(keys: AccountKey[], five: LimitReading | null | undefined, seven: LimitReading | null | undefined): number | null {
+  const near = (a: number | null, b: number | null | undefined) =>
+    a != null && b != null && Math.abs(a - b) <= RESET_TOLERANCE_MS;
+  let found = five && five.resetsAt != null ? keys.filter((k) => near(k.fiveHourResetsAt, five.resetsAt)) : [];
+  if (found.length > 1 && seven && seven.resetsAt != null) {
+    found = found.filter((k) => near(k.sevenDayResetsAt, seven.resetsAt));
+  }
+  if (!found.length && seven && seven.resetsAt != null) {
+    found = keys.filter((k) => near(k.sevenDayResetsAt, seven.resetsAt));
+  }
+  return found.length === 1 ? found[0].number : null;
 }
 
 /**
@@ -73,12 +120,14 @@ export function deriveState(h: HookRecord | null, s: StatusRecord | null): Sessi
 export function mergeSession(
   h: HookRecord | null,
   s: StatusRecord | null,
-  activeNumber: number | null,
+  ctx: MatchContext,
 ): SessionView | null {
   const sessionId = (h && h.sessionId) || (s && s.sessionId);
   if (!sessionId) return null;
   const configDir = (h && h.configDir) ?? (s && s.configDir) ?? null;
-  const slot = configDir ? slotFromConfigDir(configDir) : activeNumber;
+  const slot = configDir
+    ? slotFromConfigDir(configDir)
+    : (slotByReset(ctx.keys, s && s.fiveHour, s && s.sevenDay) ?? ctx.activeNumber);
   return {
     sessionId,
     termId: h ? h.termId : null,
@@ -90,6 +139,9 @@ export function mergeSession(
     contextTokens: s ? s.contextTokens : null,
     cwd: (s && s.cwd) || (h && h.cwd) || null,
     transcriptPath: (h && h.transcriptPath) || null,
+    fiveHour: (s && s.fiveHour) || null,
+    sevenDay: (s && s.sevenDay) || null,
+    limitsAt: s ? s.updatedAt : 0,
     updatedAt: Math.max(h ? h.updatedAt : 0, s ? s.updatedAt : 0),
   };
 }
@@ -119,13 +171,13 @@ function readDir(dir: string): Map<string, any> {
   return out;
 }
 
-export function readSessions(activeNumber: number | null, dir = baseDir()): SessionView[] {
+export function readSessions(ctx: MatchContext, dir = baseDir()): SessionView[] {
   const hooks = readDir(path.join(dir, 'hooks'));
   const status = readDir(path.join(dir, 'status'));
   const ids = new Set<string>([...hooks.keys(), ...status.keys()]);
   const out: SessionView[] = [];
   for (const id of ids) {
-    const v = mergeSession(hooks.get(id) || null, status.get(id) || null, activeNumber);
+    const v = mergeSession(hooks.get(id) || null, status.get(id) || null, ctx);
     if (v) out.push(v);
   }
   return out;
@@ -161,11 +213,20 @@ export function cleanup(dir = baseDir(), now = Date.now()): number {
 export function writeAccountsCache(
   activeNumber: number | null,
   accounts: Array<{ number: number; label: string }>,
+  keys: AccountKey[] = [],
   dir = baseDir(),
 ): void {
+  const byNumber = new Map(keys.map((k) => [k.number, k]));
   const data = {
     activeNumber,
-    accounts: Object.fromEntries(accounts.map((a) => [String(a.number), { label: a.label }])),
+    accounts: Object.fromEntries(accounts.map((a) => {
+      const k = byNumber.get(a.number);
+      return [String(a.number), {
+        label: a.label,
+        fiveHourResetsAt: k ? k.fiveHourResetsAt : null,
+        sevenDayResetsAt: k ? k.sevenDayResetsAt : null,
+      }];
+    })),
     updatedAt: Date.now(),
   };
   fs.mkdirSync(dir, { recursive: true });
