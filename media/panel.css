@@ -91,6 +91,39 @@ h3 {
   margin-top: -2px;
 }
 
+.bar-row.inline { grid-template-columns: 52px 1fr auto; }
+
+.arrow { color: var(--vscode-descriptionForeground); font-weight: normal; }
+
+.last-prompt {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--vscode-descriptionForeground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.messages { margin-top: 4px; }
+.msg-label {
+  margin-top: 4px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vscode-descriptionForeground);
+}
+.msg {
+  margin-top: 2px;
+  padding: 4px 6px;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow-y: auto;
+  border-radius: 3px;
+  background: var(--vscode-textBlockQuote-background, rgba(128, 128, 128, 0.12));
+}
+
 .bar-label { color: var(--vscode-descriptionForeground); }
 .bar-pct { text-align: right; font-variant-numeric: tabular-nums; }
 

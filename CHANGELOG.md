@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5 (2026-12-09)
+
+- Each card shows your last message under the conversation title, on one line.
+- Clicking the title (▸) opens the first and the last message in full; clicking again closes them.
+- Conversations too short for Claude Code to name (a plain "hi") are titled by their first message.
+- The context bar shows the token count next to the percentage instead of on a line of its own.
+
 ## 0.1.4 (2026-12-09)
 
 - Each terminal and session card shows the conversation's title: the one you gave it (/rename, branch) or else the one Claude Code generated. Hover for the terminal name.

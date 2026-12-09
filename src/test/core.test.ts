@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { applyLiveUsage, busiestPct, labelFor, newAlerts, parseCswapList, pickBest } from '../core/accounts';
 import { deriveState, isLive, latestByTerm, markTerminalEnded, mergeSession, readSessions, slotByReset, slotFromConfigDir, cleanup } from '../core/sessions';
-import { TitleCache, pickTitle, titlesIn } from '../core/titles';
+import { TitleCache, pickTitle, scanChunk, titlesIn } from '../core/titles';
 import { makeT } from '../core/i18n';
 
 const FUTURE = new Date(Date.now() + 3600_000).toISOString();
@@ -268,5 +268,33 @@ test('titles: custom beats AI, newest wins, tail and appends are read', () => {
   fs.appendFileSync(f, '{"type":"custom-title","customTitle":"Renamed"}\n');
   assert.equal(cache.title('sid', f), 'Renamed');
   assert.equal(cache.title('nope', null), null);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('conversation: first and last typed messages, short chat falls back to the first one', () => {
+  const lines = [
+    '{"type":"user","message":{"role":"user","content":"oi"}}',
+    '{"type":"user","isMeta":true,"message":{"role":"user","content":"Caveat: meta"}}',
+    '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"x"}]}}',
+    '{"type":"user","message":{"role":"user","content":"<command-name>/clear</command-name>"}}',
+    '{"type":"assistant","message":{"role":"assistant","content":"Oi!"}}',
+    '{"type":"user","message":{"role":"user","content":[{"type":"text","text":"continua as poções"},{"type":"image"}]}}',
+  ];
+  const c = scanChunk(lines.join('\n'));
+  assert.equal(c.firstPrompt, 'oi');
+  assert.equal(c.lastPrompt, 'continua as poções');
+  assert.equal(pickTitle(c, c.firstPrompt), 'oi');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cm-test-'));
+  fs.mkdirSync(path.join(dir, 'p'));
+  const f = path.join(dir, 'p', 'big.jsonl');
+  // Bigger than head + tail: first message at the start, last at the end.
+  fs.writeFileSync(f, lines[0] + '\n' + ('{"type":"assistant"}\n'.repeat(60000)));
+  const cache = new TitleCache(() => [dir]);
+  fs.appendFileSync(f, '{"type":"ai-title","aiTitle":"Poções"}\n' + lines[5] + '\n');
+  const conv = cache.conversation('big', null);
+  assert.deepEqual(conv, { title: 'Poções', firstPrompt: 'oi', lastPrompt: 'continua as poções' });
+  fs.appendFileSync(f, '{"type":"user","message":{"role":"user","content":"agora o arco"}}\n');
+  assert.equal(cache.conversation('big', f)?.lastPrompt, 'agora o arco');
   fs.rmSync(dir, { recursive: true, force: true });
 });

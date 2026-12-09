@@ -2,7 +2,7 @@
   "name": "claude-manager",
   "displayName": "Claude Manager",
   "description": "Run Claude Code terminals on different subscription accounts (via claude-swap), with per-account usage and per-terminal context in one panel.",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "publisher": "xavis01",
   "license": "MIT",
   "repository": {

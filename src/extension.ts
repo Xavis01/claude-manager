@@ -521,7 +521,7 @@ export class Controller implements vscode.Disposable {
           contextTokens: v ? v.contextTokens : null,
           model: v ? v.model : null,
           cwd: v && v.cwd ? path.basename(v.cwd) : null,
-          title: v && v.state !== 'ended' ? this.titles.title(v.sessionId, v.transcriptPath) : null,
+          ...this.convo(v && v.state !== 'ended' ? v : null),
           active: m.terminal === activeTerminal,
         };
       }),
@@ -532,7 +532,7 @@ export class Controller implements vscode.Disposable {
         .map((s) => ({
           sessionId: s.sessionId,
           termId: s.termId,
-          title: this.titles.title(s.sessionId, s.transcriptPath),
+          ...this.convo(s),
           slot: s.slot,
           state: s.state,
           contextPct: s.contextPct,
@@ -545,6 +545,11 @@ export class Controller implements vscode.Disposable {
     this.lastRendered = json;
     this.panel.update(state);
     this.renderStatusBar();
+  }
+
+  private convo(v: SessionView | null): { title: string | null; firstPrompt: string | null; lastPrompt: string | null } {
+    const c = v ? this.titles.conversation(v.sessionId, v.transcriptPath) : null;
+    return { title: c ? c.title : null, firstPrompt: c ? c.firstPrompt : null, lastPrompt: c ? c.lastPrompt : null };
   }
 
   private renderStatusBar(): void {

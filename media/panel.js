@@ -31,15 +31,54 @@
   const round = (n) => (n == null ? '–' : String(Math.round(n)));
   const level = (p) => (p == null ? 'none' : p >= 90 ? 'bad' : p >= 70 ? 'warn' : 'ok');
 
-  function bar(label, pct, note) {
+  /** `inline`: the note goes next to the percentage instead of on a line below. */
+  function bar(label, pct, note, inline) {
     const w = pct == null ? 0 : Math.max(0, Math.min(100, pct));
     const fill = el('div', { class: `bar-fill ${level(pct)}` });
     fill.style.width = `${w}%`; // CSSOM, not a style attribute: the CSP blocks inline styles
-    return el('div', { class: 'bar-row' },
+    const pctText = pct == null ? '–' : `${round(pct)}%`;
+    return el('div', { class: `bar-row${inline ? ' inline' : ''}` },
       el('span', { class: 'bar-label' }, label),
       el('div', { class: 'bar' }, fill),
-      el('span', { class: 'bar-pct' }, pct == null ? '–' : `${round(pct)}%`),
-      note ? el('span', { class: 'bar-note' }, note) : null,
+      el('span', { class: 'bar-pct' }, inline && note ? `${pctText} · ${note}` : pctText),
+      note && !inline ? el('span', { class: 'bar-note' }, note) : null,
+    );
+  }
+
+  // Cards whose messages are open; kept here because every render rebuilds the DOM.
+  const expanded = new Set();
+
+  function toggle(key) {
+    if (expanded.has(key)) expanded.delete(key);
+    else expanded.add(key);
+    render();
+  }
+
+  /** Card title: the conversation's name, with an arrow that opens its messages. */
+  function convoTitle(key, c, fallback, tooltip) {
+    const has = !!(c.firstPrompt || c.lastPrompt);
+    const open = has && expanded.has(key);
+    return el('span', {
+      class: `title${has ? ' clickable' : ''}`,
+      title: [c.title, tooltip, has ? S('expandHint') : null].filter(Boolean).join('\n'),
+      onclick: has ? () => toggle(key) : null,
+    },
+    has ? el('span', { class: 'arrow' }, open ? '▾ ' : '▸ ') : null,
+    c.title || fallback);
+  }
+
+  /** Last message on one line; opened, the first and last messages in full. */
+  function convoBody(key, c) {
+    if (!c.firstPrompt && !c.lastPrompt) return null;
+    if (!expanded.has(key)) {
+      return c.lastPrompt ? el('div', { class: 'last-prompt', title: c.lastPrompt }, '› ' + c.lastPrompt.replace(/\s+/g, ' ')) : null;
+    }
+    const same = c.firstPrompt === c.lastPrompt;
+    return el('div', { class: 'messages' },
+      c.firstPrompt ? el('div', { class: 'msg-label' }, same ? S('lastPrompt') : S('firstPrompt')) : null,
+      c.firstPrompt ? el('div', { class: 'msg' }, c.firstPrompt) : null,
+      !same && c.lastPrompt ? el('div', { class: 'msg-label' }, S('lastPrompt')) : null,
+      !same && c.lastPrompt ? el('div', { class: 'msg' }, c.lastPrompt) : null,
     );
   }
 
@@ -98,15 +137,16 @@
     const st = t.state || 'idle';
     return el('div', { class: `card term${t.active ? ' active' : ''}` },
       el('div', { class: 'card-head' },
-        el('span', { class: 'title clickable', title: t.title ? `${t.title}\n${t.name}` : t.name, onclick: () => send({ type: 'focus', termId: t.termId }) }, t.title || t.name),
+        convoTitle('t:' + t.termId, t, t.name, t.name),
         el('span', { class: `state ${st}` }, t.state ? S(`state_${t.state}`) : S('noData')),
       ),
+      convoBody('t:' + t.termId, t),
       el('div', { class: 'tags' },
         el('span', { class: 'tag' }, accountName(t.slot)),
         t.cwd ? el('span', { class: 'tag' }, t.cwd) : null,
         t.model ? el('span', { class: 'tag' }, t.model) : null,
       ),
-      bar(S('context'), t.contextPct, t.contextTokens ? `${Math.round(t.contextTokens / 1000)}k` : null),
+      bar(S('context'), t.contextPct, t.contextTokens ? `${Math.round(t.contextTokens / 1000)}k` : null, true),
       el('div', { class: 'actions' },
         el('button', { class: 'small secondary', onclick: () => send({ type: 'focus', termId: t.termId }) }, S('focus')),
         el('button', { class: 'small secondary', onclick: () => send({ type: 'compact', termId: t.termId }) }, S('compact')),
@@ -118,9 +158,10 @@
   function otherCard(s) {
     return el('div', { class: 'card other' },
       el('div', { class: 'card-head' },
-        el('span', { class: 'title', title: s.title || '' }, s.title || s.cwd || s.sessionId.slice(0, 8)),
+        convoTitle('s:' + s.sessionId, s, s.cwd || s.sessionId.slice(0, 8), null),
         el('span', { class: `state ${s.state}` }, S(`state_${s.state}`)),
       ),
+      convoBody('s:' + s.sessionId, s),
       el('div', { class: 'tags' },
         el('span', { class: 'tag' }, accountName(s.slot)),
         s.title && s.cwd ? el('span', { class: 'tag' }, s.cwd) : null,
